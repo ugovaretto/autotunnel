@@ -10,14 +10,14 @@ This toolkit solves a common HPC workflow problem: connecting to a compute node 
 
 | Script | Purpose |
 |---|---|
-| `tunnel.sh` | Main entry point — finds the active node and opens the tunnel |
-| `get_active_node.sh` | Helper — extracts the active node name from `squeue` output |
-| `kill-tunnel.sh` | Utility — tears down existing SSH tunnels to the remote host |
+| [`tunnel.sh`](#tunnelsh) | Main entry point — finds the active node and opens the tunnel |
+| [`get_active_node.sh`](#get_active_nodesh) | Helper — extracts the active node name from `squeue` output |
+| [`kill-tunnel.sh`](#kill-tunnelsh) | Utility — tears down existing SSH tunnels to the remote host |
 
 ## Prerequisites
 
-- **SSH access** to `setonix.pawsey.org.au` (configured keys recommended)
-- **Slurm account** (`uvaretto`) with active or queued jobs on the cluster
+- **SSH access** to the remote cluster (configured keys recommended)
+- **Slurm account** with active or queued jobs on the cluster
 - `ssh`, `squeue`, `pgrep`, `awk` available locally
 
 ## Usage
@@ -25,31 +25,58 @@ This toolkit solves a common HPC workflow problem: connecting to a compute node 
 ### Create a tunnel
 
 ```bash
-./tunnel.sh <local-port>
+./tunnel.sh [LOCAL_PORT] [JOB_NAME] [REMOTE_USER] [REMOTE_PORT] [REMOTE_HOST]
 ```
 
-Example — forward local port `8080` to the active node's port `4000`:
+All arguments are optional. Below are the defaults:
+
+| Arg | Default |
+|---|---|
+| `LOCAL_PORT` | `4000` |
+| `JOB_NAME` | `litellm` |
+| `REMOTE_USER` | current local user (`$(whoami)`) |
+| `REMOTE_PORT` | `4000` |
+| `REMOTE_HOST` | `<current user>@setonix.pawsey.org.au` |
+
+#### Examples
 
 ```bash
+# All defaults — forward localhost:4000 to the active "litellm" job's node:4000
+./tunnel.sh
+
+# Custom local port, everything else default
 ./tunnel.sh 8080
+
+# Everything custom
+./tunnel.sh 8080 myjob myuser 5000 myuser@cluster.edu
 ```
 
 What happens:
 
-1. Any existing tunnel to the remote host is killed first.
-2. `squeue -u uvaretto` is run on the remote to list your jobs.
+1. Any existing tunnel to the target host is killed first.
+2. `squeue -u <user> --name <job>` is run on the remote to list your jobs, filtered by job name.
 3. `get_active_node.sh` parses the output and returns the first node with state `R` (Running).
-4. An SSH tunnel is opened: `localhost:<port> → <node>:4000`.
+4. An SSH tunnel is opened: `localhost:<LOCAL_PORT> → <node>:<REMOTE_PORT>`.
 
 The tunnel runs in the background and the script returns control to your shell.
 
 ### Kill an existing tunnel
 
 ```bash
-./kill-tunnel.sh
+./kill-tunnel.sh [HOST]
 ```
 
-This finds and terminates all SSH processes matching `uvaretto@setonix.pawsey.org.au`.
+Finds and terminates all SSH processes matching the given `HOST` (defaults to `$(whoami)@setonix.pawsey.org.au`).
+
+#### Examples
+
+```bash
+# Kill tunnels to default host
+./kill-tunnel.sh
+
+# Kill tunnels to a specific host
+./kill-tunnel.sh otheruser@other-cluster.edu
+```
 
 ### Discover the active node (standalone)
 
@@ -59,39 +86,35 @@ You can pipe `squeue` output directly into the helper:
 ssh uvaretto@setonix.pawsey.org.au "squeue -u uvaretto" | ./get_active_node.sh
 ```
 
+With a job name filter:
+
+```bash
+ssh uvaretto@setonix.pawsey.org.au "squeue -u uvaretto" | ./get_active_node.sh litellm
+```
+
 Output is the node name (e.g. `c001`) or an error if no active job is found.
 
 ## How it works
 
 ```
 ┌──────────┐    SSH tunnel     ┌─────────────┐
-│  Local   │ ───────────────►  │  setonix    │
-│  machine │  localhost:PORT  │  .pawsey.org │
-│          │                  │      .au    │
+│  Local   │ ───────────────►  │  Remote     │
+│  machine │  localhost:PORT  │  Cluster    │
+│          │                  │             │
 └──────────┘                  └──────┬──────┘
                                     │
                           ┌─────────▼────────┐
                           │  Active Node    │  (state "R")
-                          │  :4000          │
+                          │  :REMOTE_PORT  │
                           └─────────────────┘
 ```
 
-1. **Node discovery** — `squeue -u <user>` lists all jobs. The first one in state `R` (Running) determines the target node.
-2. **Tunnel creation** — `ssh -N -L <local_port>:<node>:4000 <user>@<host>` forwards traffic without executing a remote command (`-N`), running in the background (`&`).
-3. **Tunnel cleanup** — `pgrep -f` finds existing SSH tunnel processes by hostname pattern and kills them.
-
-## Configuration
-
-The following values are hardcoded in the scripts and may need updating for different environments:
-
-| Value | Location | Description |
-|---|---|---|
-| `uvaretto` | All scripts | Remote SSH / Slurm username |
-| `setonix.pawsey.org.au` | All scripts | Remote cluster hostname |
-| `4000` | `tunnel.sh` | Port on the remote compute node to forward to |
+1. **Tunnel cleanup** — `kill-tunnel.sh` finds existing SSH tunnel processes by hostname pattern and kills them.
+2. **Node discovery** — `squeue -u <user> --name <job>` lists your jobs, filtered by job name. The first one in state `R` (Running) determines the target node.
+3. **Tunnel creation** — `ssh -N -L <local_port>:<node>:<remote_port> <user>@<host>` forwards traffic without executing a remote command (`-N`), running in the background (`&`).
 
 ## Notes
 
 - The tunnel runs **detached in the background**. Use `kill-tunnel.sh` to clean it up.
 - If no active job is found, `get_active_node.sh` prints an error to stderr and exits with code 1, which will cause `tunnel.sh` to fail.
-- The script references `kill-tunnel.sh` and `get_active_node.sh` from `/home/ugo/opt/llama.cpp-cli/` — local copies also exist in this directory.
+- All scripts use `$(whoami)` as the default for user/host fields, so they adapt to the current local user automatically.
