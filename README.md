@@ -118,3 +118,38 @@ Output is the node name (e.g. `c001`) or an error if no active job is found.
 - The tunnel runs **detached in the background**. Use `kill-tunnel.sh` to clean it up.
 - If no active job is found, `get_active_node.sh` prints an error to stderr and exits with code 1, which will cause `tunnel.sh` to fail.
 - All scripts use `$(whoami)` as the default for user/host fields, so they adapt to the current local user automatically.
+
+## Agent configuration
+
+Once you have established a tunnel you can point your client at `http://localhost:<local port>` with
+a dummy key e.g. "nokey".
+
+To retrieve the model names run `curl http://localhost:<local port>/v1/models` or use an LLM client
+like Jan or OpenWebUI to list the models.
+
+Both OpenAI and Anthropic formats are supported.
+
+## Claude Code configuration
+
+Source the following parameters to configure Claude code before launching it.
+
+Create a file `claude-setonix.env` with the following parameters set:
+
+```
+# Point Claude Code to your local LiteLLM proxy port
+export ANTHROPIC_BASE_URL="http://localhost:4000"
+
+# Inject your local dummy API key configured in the config file
+export ANTHROPIC_AUTH_TOKEN="sk-local-key"
+
+# Tell Claude which model alias to request from LiteLLM
+# e.g.
+export ANTHROPIC_MODEL="setonix/kat-dev-pro-v2.5-q8"
+```
+
+Then
+
+```
+> source ./claude-setonix.env
+> claude
+```
