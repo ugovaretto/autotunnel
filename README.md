@@ -97,16 +97,16 @@ Output is the node name (e.g. `c001`) or an error if no active job is found.
 ## How it works
 
 ```
-┌──────────┐    SSH tunnel     ┌─────────────┐
-│  Local   │ ───────────────►  │  Remote     │
+┌──────────┐    SSH tunnel    ┌─────────────┐
+│  Local   │ ───────────────► │  Remote     │
 │  machine │  localhost:PORT  │  Cluster    │
 │          │                  │             │
 └──────────┘                  └──────┬──────┘
-                                    │
-                          ┌─────────▼────────┐
-                          │  Active Node    │  (state "R")
-                          │  :REMOTE_PORT  │
-                          └─────────────────┘
+                                     │
+                           ┌─────────▼────────┐
+                           │  Active Node     │  (state "R")
+                           │  :REMOTE_PORT    │
+                           └─────────────────-┘
 ```
 
 1. **Tunnel cleanup** — `kill-tunnel.sh` finds existing SSH tunnel processes by hostname pattern and kills them.
